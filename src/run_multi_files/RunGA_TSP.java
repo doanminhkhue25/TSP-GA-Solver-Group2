@@ -1,20 +1,16 @@
-package evo_compute.ga;
+package run_multi_files;
+
+import java.io.File;
 import java.util.*;
-import java.io.*;
 
-import java.util.ArrayList;
-import java.util.List;
-
-public class TSP_GA {
+public class RunGA_TSP {
     private static int[][] COST_MATRIX;
-    private static int NUM_CITIES; //Số thành phố (Chiều dài chuỗi x_i)
-    private static final int POPULATION_SIZE = 50; // Kích thước quần thể
-    private static final int GENERATIONS = 500; // Số thế hệ (Số lần lặp - Điều kiện dừng)
-    private static final double MUTATION_RATE = 0.3; //Tỉ lệ đột biến
+    private static int NUM_CITIES;
+    private static final int POPULATION_SIZE = 50;
+    private static final int GENERATIONS = 500;
+    private static final double MUTATION_RATE = 0.1;
 
-    //Tỉ lệ lai ghép ở code này là 100% nên ko thêm tham số tỉ lệ ghép nữa
-
-    static class Individual implements Comparable<Individual> { //Individual means x_i
+    static class Individual implements Comparable<Individual> {
         int[] chromosome;
         int cost;
         int fitness;
@@ -31,102 +27,78 @@ public class TSP_GA {
         }
     }
 
-    // Read data
-    private static void loadTSPFile(String filepath) {
-        try {
-            Scanner scanner = new Scanner(new File(filepath));
-            boolean readingCoords = false;
-            List<double[]> coordsList = new ArrayList<>();
+    public static void main(String[] args) {
+        String folderPath = "C:\\Users\\ASUS\\IdeaProjects\\EC\\src\\data";
+        File folder = new File(folderPath);
 
-            while (scanner.hasNextLine()) {
-                String line = scanner.nextLine().trim();
-                if (line.startsWith("DIMENSION")) {
-                    // Tự động nhận diện số thành phố
-                    NUM_CITIES = Integer.parseInt(line.split(":")[1].trim());
-                } else if (line.equals("NODE_COORD_SECTION")) {
-                    readingCoords = true; // Bắt đầu đọc tọa độ từ dòng tiếp theo
-                } else if (line.equals("EOF")) {
-                    break; // Kết thúc file
-                } else if (readingCoords) {
-                    // Tách dòng thành các số, lấy X và Y
-                    String[] parts = line.trim().split("\\s+");
-                    if (parts.length >= 3) {
-                        double x = Double.parseDouble(parts[1]);
-                        double y = Double.parseDouble(parts[2]);
-                        coordsList.add(new double[]{x, y});
-                    }
-                }
-            }
-            scanner.close();
+        // Lọc ra tất cả các file có đuôi .tsp
+        File[] listOfFiles = folder.listFiles((dir, name) -> name.endsWith(".tsp"));
 
-            // TỰ ĐỘNG XÂY DỰNG MA TRẬN CHI PHÍ
-            COST_MATRIX = new int[NUM_CITIES][NUM_CITIES];
-            for (int i = 0; i < NUM_CITIES; i++) {
-                for (int j = 0; j < NUM_CITIES; j++) {
-                    double dx = coordsList.get(i)[0] - coordsList.get(j)[0];
-                    double dy = coordsList.get(i)[1] - coordsList.get(j)[1];
-                    // Tính khoảng cách Euclid và làm tròn thành số nguyên (Theo chuẩn TSPLIB)
-                    COST_MATRIX[i][j] = (int) Math.round(Math.sqrt(dx * dx + dy * dy));
+        if (listOfFiles == null || listOfFiles.length == 0) {
+            System.out.println("Không tìm thấy file .tsp nào trong thư mục: " + folderPath);
+            return;
+        }
+
+        System.out.println("Tìm thấy " + listOfFiles.length + " file...\n");
+
+        // 2. Chạy GA cho từng file
+        System.out.println("--- XẤP XỈ KẾT QUẢ TỐT NHẤT SAU " + GENERATIONS + " THẾ HỆ ---");
+        for (File file : listOfFiles) {
+            System.out.println("==================================================");
+            System.out.println("Đang giải bài toán: " + file.getName());
+
+            // Bước 1: Đọc Header để lấy các tham số cấu hình
+            ReadFileTSP.TSPHeader header = ReadFileTSP.readHeader(file.getAbsolutePath());
+
+            if (header != null && header.DIMENSION > 0) {
+                NUM_CITIES = header.DIMENSION;
+
+                // Bước 2: TÍNH TOÁN MA TRẬN CHI PHÍ (Sẽ cập nhật ở bước sau)
+                COST_MATRIX = ReadFileTSP.calculateCostMatrix(file.getAbsolutePath(), header);
+
+                if (COST_MATRIX != null) {
+                    runGA(file.getName());
+                } else {
+                    // Tạm thời in ra header để kiểm tra trong lúc chờ viết hàm tính ma trận
+                    System.out.println("Đọc Header thành công: " + header.toString());
+                    System.out.println("-> Đang chờ hàm tính ma trận chi phí để chạy GA...\n");
                 }
+            } else {
+                System.out.println("Bỏ qua file " + file.getName() + " do không đọc được Header hợp lệ.\n");
             }
-            System.out.println("Đã tải thành công file dữ liệu. Số thành phố: " + NUM_CITIES);
-        } catch (Exception e) {
-            System.out.println("Lỗi khi đọc file: " + e.getMessage());
         }
     }
 
-    //===== MAIN =====
-    public static void main(String[] args) {
-        // Tải dữ liệu
-        loadTSPFile("C:\\Users\\ASUS\\IdeaProjects\\EC\\src\\data\\a280.tsp");
+    private static void runGA(String fileName) {
+        long startTime = System.currentTimeMillis(); // Đo thời gian chạy
 
-        // BƯỚC 1: Khởi tạo quần thể ban đầu
         List<Individual> population = initializePopulation();
-        int currentGeneration = 0; // Khởi tạo thế hệ đầu tiền
+        int currentGeneration = 0;
 
-        // BƯỚC 2: Tính chi phí để đánh giá cá thể
-        // (Thực tế cost đã được tính tự động trong constructor của Individual).
-
-        // BƯỚC 5: Kiểm tra điều kiện dừng (lặp cho đến khi đạt số thế hệ tối đa)
         while (currentGeneration < GENERATIONS) {
-
-            // BƯỚC 3: Sinh quần thể con
-             List<Individual> offspringPopulation = new ArrayList<>();
-
+            List<Individual> offspringPopulation = new ArrayList<>();
             while (offspringPopulation.size() < POPULATION_SIZE) {
-                // 3.1 Chọn cha mẹ theo hình thức giao đấu (Tournament)
                 Individual parent1 = tournamentSelection(population);
                 Individual parent2 = tournamentSelection(population);
-
-                // 3.2 Lai ghép (Cycle Crossover)
                 int[] childChromosome = cycleCrossover(parent1.chromosome, parent2.chromosome);
 
-                // 3.3 Đột biến (Swap Mutation)
                 if (Math.random() < MUTATION_RATE) {
                     swapMutation(childChromosome);
                 }
-                // 3.4 Nạp cá thể mới vào quần thể con
                 offspringPopulation.add(new Individual(childChromosome));
             }
 
-            //BƯỚC 4: Chọn lọc Elitism (Gộp cha mẹ + con cái, lấy Top cá thể tốt nhất)
             List<Individual> combinedPopulation = new ArrayList<>();
             combinedPopulation.addAll(population);
             combinedPopulation.addAll(offspringPopulation);
-
-            // Sắp xếp toàn bộ 100 cá thể từ tốt đến tệ (dựa trên cost)
             Collections.sort(combinedPopulation);
-
-            // Chọn ra đúng POPULATION_SIZE (50) cá thể đứng đầu để làm quần thể cho thế hệ mới
             population = new ArrayList<>(combinedPopulation.subList(0, POPULATION_SIZE));
 
             currentGeneration++;
         }
-
-        // Sau khi kết thúc vòng lặp, cá thể tốt nhất toàn cục sẽ nằm ở vị trí đầu tiên của quần thể cuối cùng
+        long endTime = System.currentTimeMillis();
         Individual bestGlobal = population.get(0);
 
-        System.out.println("--- XẤP XỈ KẾT QUẢ TỐT NHẤT SAU " + GENERATIONS + " THẾ HỆ ---");
         System.out.print("Hành trình: ");
         for (int city : bestGlobal.chromosome) {
             System.out.print((city + 1) + " -> "); // Cộng 1 để in ra đúng số thứ tự thành phố 1-9
@@ -134,7 +106,10 @@ public class TSP_GA {
         System.out.println((bestGlobal.chromosome[0] + 1)); // in thành phố bắt đầu để kết thúc chu trình
         System.out.println("Chi phí (Cost): " + bestGlobal.cost);
 
+        System.out.println("Thời gian chạy: " + (endTime - startTime) + " ms");
+        System.out.println();
     }
+
     // --- CÁC HÀM HỖ TRỢ (Giữ nguyên logic như cũ) ---
 
     // 1. Khởi tạo quần thể ban đầu
@@ -242,10 +217,3 @@ public class TSP_GA {
         }
     }
 }
-/*Dù không đảm bảo 100%, nhưng có thể tinh chỉnh các tham số (Hyperparameters) để thuật toán chạy ổn định hơn:
-
-1. Tăng Tỉ lệ Đột biến (MUTATION_RATE): Nâng từ 0.1 lên 0.2 hoặc 0.3. Đột biến chính là chìa khóa duy nhất giúp thuật toán "nhảy" ra khỏi thung lũng cục bộ để tìm kiếm các vùng đất mới.
-
-2. Giảm Kích thước Giao đấu (Tournament Size): Trong hàm tournamentSelection, hãy thử đổi vòng lặp for (int i = 0; i < 3; i++) thành i < 2. Việc này giúp giảm bớt lợi thế tuyệt đối của kẻ mạnh, cho phép những cá thể yếu hơn (nhưng biết đâu mang những đoạn gen tiềm năng) có cơ hội sinh sản.
-
-3. Tăng Số lượng Quần thể (POPULATION_SIZE): Thử nâng lên 100. Quần thể càng đông, độ đa dạng càng lớn, phủ sóng không gian tìm kiếm rộng hơn ngay từ đầu.*/
